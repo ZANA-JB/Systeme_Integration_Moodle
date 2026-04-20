@@ -1,0 +1,41 @@
+✅ CORRECTIONS APPLIQUÉES
+=========================
+
+## Problème identifié
+- Dashboard.py utilisait `FROM notes_ue` (tables de la version production avec UE)
+- Mais le code actuel doit utiliser `FROM notes` et `matieres` (structure simple)
+- Erreur d'indentation à la ligne 75 du dashboard.py
+
+## Solutions appliquées
+
+### 1. ✅ Correction de la requête SQL
+- Remplacé `FROM notes_ue` par `FROM notes`
+- Remplacé `FROM unites_enseignement` par `FROM matieres`
+- Remplacé `n.ue_id` par `n.matiere_id`
+
+### 2. ✅ Suppression du code orphelin
+- Supprimé les lignes 73-150 qui contenaient du code mal indentée
+- Code orphelin avec références à des logger et des fonctions de recalcul d'indicateurs
+- Maintenu la structure correcte avec try/except appropriés
+
+### 3. ✅ Structure finale du dashboard.py
+```
+- Fonction load_data_from_database() - ✅ Corrigée (FROM notes)
+- Fonction load_data() - ✅ Inchangée
+- Autres fonctions dashboard_admin/enseignant/etudiant - ✅ À partir du backup
+- Fonction main() - ✅ À partir du backup
+```
+
+## COMMENT TESTER
+1. Lancez: C:\Users\hp\projet_moodle_auto\launch.bat
+2. Ou exécutez depuis le terminal: cd C:\Users\hp\projet_moodle_auto && py -m streamlit run main.py
+
+## Base de données attendue
+Structure correcte:
+- Table: notes (etudiant_id, matiere_id, note)
+- Table: matieres (id, nom, coefficient)
+- Table: etudiants (id, nom, prenom)
+
+❌ Ne pas utiliser:
+- notes_ue (table UE - ne devrait pas être utilisée)
+- unites_enseignement (table UE - ne devrait pas être utilisée)

@@ -1,0 +1,129 @@
+DB probe executed: 2025-11-15T14:55:59.848569
+DB path: C:\Users\hp\projet_moodle_auto\data\resultats.db
+--- PRAGMA table_info(etudiants) -> 6 cols
+(0, 'id', 'INTEGER', 0, None, 1)
+(1, 'nom', 'TEXT', 1, None, 0)
+(2, 'utilisateur_id', 'INTEGER', 0, None, 0)
+(3, 'date_creation', 'TIMESTAMP', 0, 'CURRENT_TIMESTAMP', 0)
+(4, 'prenom', 'TEXT', 0, None, 0)
+(5, 'cohorte_id', 'INTEGER', 0, None, 0)
+--- PRAGMA table_info(notes_ue) -> 12 cols
+(0, 'id', 'INTEGER', 0, None, 1)
+(1, 'etudiant_id', 'INTEGER', 1, None, 0)
+(2, 'ue_id', 'INTEGER', 1, None, 0)
+(3, 'note', 'REAL', 1, None, 0)
+(4, 'type_evaluation', 'TEXT', 0, "'Examen'", 0)
+(5, 'etat', 'TEXT', 0, None, 0)
+(6, 'commence_le', 'TIMESTAMP', 0, None, 0)
+(7, 'termine_le', 'TIMESTAMP', 0, None, 0)
+(8, 'temps_utilise', 'TEXT', 0, None, 0)
+(9, 'date_import', 'TIMESTAMP', 0, 'CURRENT_TIMESTAMP', 0)
+(10, 'importe_par', 'INTEGER', 0, None, 0)
+(11, 'source', 'TEXT', 0, "'csv'", 0)
+--- PRAGMA table_info(unites_enseignement) -> 9 cols
+(0, 'id', 'INTEGER', 0, None, 1)
+(1, 'code', 'TEXT', 1, None, 0)
+(2, 'nom', 'TEXT', 1, None, 0)
+(3, 'coefficient', 'REAL', 0, '1.0', 0)
+(4, 'session', 'TEXT', 0, None, 0)
+(5, 'enseignant_id', 'INTEGER', 0, None, 0)
+(6, 'actif', 'BOOLEAN', 0, '1', 0)
+(7, 'date_creation', 'TIMESTAMP', 0, 'CURRENT_TIMESTAMP', 0)
+(8, 'moodle_course_id', 'INTEGER', 0, None, 0)
+--- PRAGMA table_info(bulletins_consolides) -> 25 cols
+(0, 'id', 'INTEGER', 0, None, 1)
+(1, 'etudiant_id', 'INTEGER', 1, None, 0)
+(2, 'cohorte_id', 'INTEGER', 0, None, 0)
+(3, 'session', 'TEXT', 1, None, 0)
+(4, 'annee_universitaire', 'TEXT', 0, None, 0)
+(5, 'moyenne_generale', 'REAL', 0, None, 0)
+(6, 'moyenne_session', 'REAL', 0, None, 0)
+(7, 'total_ue', 'INTEGER', 0, '0', 0)
+(8, 'ue_validees', 'INTEGER', 0, '0', 0)
+(9, 'ue_echouees', 'INTEGER', 0, '0', 0)
+(10, 'total_credits', 'REAL', 0, '0', 0)
+(11, 'credits_obtenus', 'REAL', 0, '0', 0)
+(12, 'rang', 'INTEGER', 0, None, 0)
+(13, 'total_etudiants', 'INTEGER', 0, None, 0)
+(14, 'mention', 'TEXT', 0, None, 0)
+(15, 'decision', 'TEXT', 0, None, 0)
+(16, 'observation', 'TEXT', 0, None, 0)
+(17, 'date_generation', 'TIMESTAMP', 0, 'CURRENT_TIMESTAMP', 0)
+(18, 'genere_par', 'INTEGER', 0, None, 0)
+(19, 'derniere_modification', 'TIMESTAMP', 0, None, 0)
+(20, 'metadata', 'TEXT', 0, None, 0)
+(21, 'nombre_ues', 'INTEGER', 0, '0', 0)
+(22, 'statut', 'TEXT', 0, None, 0)
+(23, 'note_min', 'REAL', 0, None, 0)
+(24, 'note_max', 'REAL', 0, None, 0)
+--- PRAGMA table_info(indicateurs_performance) -> 39 cols
+(0, 'id', 'INTEGER', 0, None, 1)
+(1, 'type_indicateur', 'TEXT', 1, None, 0)
+(2, 'reference_id', 'INTEGER', 0, None, 0)
+(3, 'session', 'TEXT', 0, None, 0)
+(4, 'annee_universitaire', 'TEXT', 0, None, 0)
+(5, 'nombre_etudiants', 'INTEGER', 0, '0', 0)
+(6, 'nombre_evaluations', 'INTEGER', 0, '0', 0)
+(7, 'moyenne_generale', 'REAL', 0, None, 0)
+(8, 'moyenne_min', 'REAL', 0, None, 0)
+(9, 'moyenne_max', 'REAL', 0, None, 0)
+(10, 'ecart_type', 'REAL', 0, None, 0)
+(11, 'mediane', 'REAL', 0, None, 0)
+(12, 'taux_reussite', 'REAL', 0, None, 0)
+(13, 'taux_echec', 'REAL', 0, None, 0)
+(14, 'nombre_reussites', 'INTEGER', 0, '0', 0)
+(15, 'nombre_echecs', 'INTEGER', 0, '0', 0)
+(16, 'nb_mentions_excellent', 'INTEGER', 0, '0', 0)
+(17, 'nb_mentions_tres_bien', 'INTEGER', 0, '0', 0)
+(18, 'nb_mentions_bien', 'INTEGER', 0, '0', 0)
+(19, 'nb_mentions_assez_bien', 'INTEGER', 0, '0', 0)
+(20, 'nb_mentions_passable', 'INTEGER', 0, '0', 0)
+(21, 'nb_mentions_insuffisant', 'INTEGER', 0, '0', 0)
+(22, 'quartile_1', 'REAL', 0, None, 0)
+(23, 'quartile_2', 'REAL', 0, None, 0)
+(24, 'quartile_3', 'REAL', 0, None, 0)
+(25, 'ue_code', 'TEXT', 0, None, 0)
+(26, 'ue_nom', 'TEXT', 0, None, 0)
+(27, 'coefficient', 'REAL', 0, None, 0)
+(28, 'enseignant_id', 'INTEGER', 0, None, 0)
+(29, 'etudiant_id', 'INTEGER', 0, None, 0)
+(30, 'rang', 'INTEGER', 0, None, 0)
+(31, 'total_credits', 'REAL', 0, None, 0)
+(32, 'credits_obtenus', 'REAL', 0, None, 0)
+(33, 'progression', 'REAL', 0, None, 0)
+(34, 'comparaison_session_precedente', 'REAL', 0, None, 0)
+(35, 'tendance', 'TEXT', 0, None, 0)
+(36, 'date_calcul', 'TIMESTAMP', 0, 'CURRENT_TIMESTAMP', 0)
+(37, 'calcule_par', 'INTEGER', 0, None, 0)
+(38, 'metadata', 'TEXT', 0, None, 0)
+COUNT etudiants: 220
+COUNT notes_ue: 597
+COUNT bulletins_consolides: 55677
+COUNT indicateurs_performance: 300
+SAMPLE etudiants ERROR: no such column: email
+--- SAMPLE notes_ue: 5 rows
+(int) 1552 | (int) 24 | (int) 1 | (float) 7.42 | (str) 'Examen'
+(int) 1553 | (int) 25 | (int) 1 | (float) 9.58 | (str) 'Examen'
+(int) 1554 | (int) 26 | (int) 1 | (float) 12.25 | (str) 'Examen'
+(int) 1555 | (int) 27 | (int) 1 | (float) 11.54 | (str) 'Examen'
+(int) 1556 | (int) 5 | (int) 1 | (float) 11.67 | (str) 'Examen'
+--- SAMPLE bulletins_consolides: 5 rows
+(int) 1 | (int) 24 | (float) 7.42 | (str) 'Insuffisant' | (str) 'Ajourné'
+(int) 2 | (int) 25 | (float) 9.58 | (str) 'Insuffisant' | (str) 'Ajourné'
+(int) 3 | (int) 26 | (float) 12.25 | (str) 'Assez Bien' | (str) 'Admis'
+(int) 4 | (int) 27 | (float) 11.54 | (str) 'Passable' | (str) 'Admis'
+(int) 5 | (int) 28 | (float) 11.75 | (str) 'Passable' | (str) 'Admis'
+--- SAMPLE indicateurs_performance: 5 rows
+(int) 300 | (str) 'global' | (int) 55677 | (float) 11.41 | (float) 74.4
+(int) 299 | (str) 'global' | (int) 55469 | (float) 11.41 | (float) 74.4
+(int) 298 | (str) 'global' | (int) 55261 | (float) 11.41 | (float) 74.4
+(int) 297 | (str) 'global' | (int) 55053 | (float) 11.41 | (float) 74.4
+(int) 296 | (str) 'global' | (int) 54845 | (float) 11.41 | (float) 74.4
+COUNT bulletins with moyenne>0: 55677
+COUNT bulletins join etudiants with moyenne>0: 55677
+bulletins_consolides.etudiant_id raw reprs:
+value: 5 | type: int
+value: 5 | type: int
+value: 5 | type: int
+value: 5 | type: int
+value: 5 | type: int

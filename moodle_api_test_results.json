@@ -1,0 +1,46 @@
+{
+  "base": "http://localhost/moodle",
+  "token_masked": "8c127618...",
+  "results": {
+    "core_course_get_contents": {
+      "ok": false,
+      "moodle_error": {
+        "exception": "webservice_access_exception",
+        "errorcode": "accessexception",
+        "message": "Access control exception"
+      }
+    },
+    "core_enrol_get_users_courses": {
+      "ok": false,
+      "moodle_error": {
+        "exception": "webservice_access_exception",
+        "errorcode": "accessexception",
+        "message": "Access control exception"
+      }
+    },
+    "core_user_get_users_by_field": {
+      "ok": false,
+      "moodle_error": {
+        "exception": "webservice_access_exception",
+        "errorcode": "accessexception",
+        "message": "Access control exception"
+      }
+    },
+    "gradereport_user_get_grade_items": {
+      "ok": false,
+      "moodle_error": {
+        "exception": "webservice_access_exception",
+        "errorcode": "accessexception",
+        "message": "Access control exception"
+      }
+    },
+    "mod_assign_get_submissions": {
+      "ok": false,
+      "moodle_error": {
+        "exception": "webservice_access_exception",
+        "errorcode": "accessexception",
+        "message": "Access control exception"
+      }
+    }
+  }
+}

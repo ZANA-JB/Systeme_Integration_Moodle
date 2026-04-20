@@ -1,0 +1,50 @@
+🔄 RESTAURATION DASHBOARD - GUIDE RAPIDE
+==========================================
+
+📊 PROBLÈME IDENTIFIÉ:
+- Dashboard actuel différent de l'ancienne version
+- Sidebar différente
+- Notes/Indicateurs non affichés
+- Erreur terminal: "notes: false, moyenne: false, valid: false"
+
+✅ SOLUTION: Restaurer depuis le backup (20251107_191708)
+
+🚀 TROIS OPTIONS POUR LANCER:
+
+1️⃣ OPTION RAPIDE (Recommandée):
+   Double-cliquez sur: FIX_AND_LAUNCH.bat
+   - Restaure automatiquement
+   - Lance Streamlit
+   - Accès: http://localhost:8501
+
+2️⃣ OPTION INTERACTIVE:
+   Double-cliquez sur: analyze_dashboard.py
+   - Affiche l'analyse
+   - Vous confirme pour restaurer
+   - Lance après restauration
+
+3️⃣ OPTION MANUELLE (Terminal):
+   cd C:\Users\hp\projet_moodle_auto
+   python quick_restore.py
+   py -m streamlit run main.py
+
+📋 DIFFÉRENCES RESTAURÉES:
+- ✅ FROM notes + matieres (correct)
+- ✅ Sidebar originale
+- ✅ Dashboard admin complet
+- ✅ Indicateurs de performance
+- ✅ Logging configuré
+
+🔧 APRÈS RESTAURATION:
+1. L'app relance automatiquement
+2. Connectez-vous en admin
+3. Le dashboard affiche correctement
+
+💡 SI ÇA NE MARCHE TOUJOURS PAS:
+- Vérifiez la base de données
+- Tables attendues: notes, matieres, etudiants
+- PAS de notes_ue, PAS de unites_enseignement
+
+📞 SUPPORT:
+- Logs: Terminal où py -m streamlit run main.py
+- DB Check: python test_database_fallback.py

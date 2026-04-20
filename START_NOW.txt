@@ -1,0 +1,44 @@
+════════════════════════════════════════════════════════════════════════════════════
+
+                   ⚡ UNE SEULE COMMANDE À EXÉCUTER ⚡
+
+════════════════════════════════════════════════════════════════════════════════════
+
+WINDOWS (RECOMMANDÉ):
+   Double-cliquez: LANCER_COMPLET_ET_FIXER.bat
+
+TERMINAL (Tous OS):
+   python LANCER_COMPLET_ET_FIXER.py
+
+════════════════════════════════════════════════════════════════════════════════════
+
+✅ CE QUE ÇA VA FAIRE:
+
+  1. Restaurer le BON dashboard
+  2. Corriger la confusion notes vs notes_ue
+  3. Lancer le système
+  4. Afficher les erreurs si besoin
+
+════════════════════════════════════════════════════════════════════════════════════
+
+✨ RÉSULTAT:
+
+  ✅ Pas de "Cohorte/Promotion (optionnel)"
+  ✅ Dashboard admin à jour après import
+  ✅ Indicateurs affichés correctement
+  ✅ Tous les dashboards fonctionnent
+  ✅ Création utilisateurs OK
+  ✅ Bulletins générables partout
+
+════════════════════════════════════════════════════════════════════════════════════
+
+🌐 PUIS:
+
+  1. Ouvrir: http://localhost:8501
+  2. Login: admin / admin123
+  3. Importer un CSV
+  4. Vérifier que tout marche!
+
+════════════════════════════════════════════════════════════════════════════════════
+
+ALLEZ-Y! 🚀

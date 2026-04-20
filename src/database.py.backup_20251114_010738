@@ -1,0 +1,1901 @@
+# -*- coding: utf-8 -*-
+"""
+Module de gestion de la base de donnees avec support multi-utilisateurs
+"""
+import sqlite3
+import pandas as pd
+from datetime import datetime
+from typing import Optional, List, Dict
+import logging
+import os
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+class ResultsDatabase:
+    """Classe pour gérer la base de données des résultats"""
+    
+    def __init__(self, db_path: str = "data/resultats.db"):
+        """
+        Initialise la connexion à la base de données
+        
+        Args:
+            db_path: Chemin vers la base de données SQLite
+        """
+        self.db_path = db_path
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        self.conn = None
+        
+        # Vérifier si c'est une ancienne BD et la sauvegarder
+        if os.path.exists(db_path):
+            try:
+                test_conn = sqlite3.connect(db_path)
+                cursor = test_conn.cursor()
+                # Vérifier si l'ancienne structure existe
+                cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='matieres'")
+                if cursor.fetchone() and not self._has_new_structure(test_conn):
+                    # Ancienne structure détectée, sauvegarder et recréer
+                    backup_path = db_path.replace('.db', '_backup_old.db')
+                    test_conn.close()
+                    if not os.path.exists(backup_path):
+                        import shutil
+                        shutil.copy(db_path, backup_path)
+                        logger.info(f"⚠️ Ancienne BD sauvegardée: {backup_path}")
+                    os.remove(db_path)
+                    logger.info("✓ Ancienne BD supprimée, nouvelle structure sera créée")
+                else:
+                    test_conn.close()
+            except:
+                pass
+        
+        self.init_database()
+    
+    def _has_new_structure(self, conn):
+        """Vérifie si la BD a la nouvelle structure"""
+        cursor = conn.cursor()
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='notes_ue'")
+        return cursor.fetchone() is not None
+    
+    def get_connection(self):
+        """Obtient une nouvelle connexion à la base de données pour le thread actuel"""
+        return sqlite3.connect(self.db_path, check_same_thread=False)
+    
+    def init_database(self):
+        """Initialise la base de données - STRUCTURE OPTIMISÉE MULTI-UTILISATEURS"""
+        try:
+            self.conn = self.get_connection()
+            cursor = self.conn.cursor()
+            
+            # ==========================================
+            # 1. TABLE UTILISATEURS (Admin, Enseignant, Étudiant)
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS utilisateurs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    nom TEXT NOT NULL,
+                    prenom TEXT,
+                    email TEXT,
+                    role TEXT NOT NULL CHECK(role IN ('admin', 'enseignant', 'etudiant')),
+                    actif BOOLEAN DEFAULT 1,
+                    moodle_id INTEGER,
+                    date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    derniere_connexion TIMESTAMP
+                )
+            ''')
+            
+            # ==========================================
+            # 2. TABLE ÉTUDIANTS
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS etudiants (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nom TEXT NOT NULL,
+                    prenom TEXT,
+                    email TEXT,
+                    numero_etudiant TEXT,
+                    utilisateur_id INTEGER,
+                    cohorte_id INTEGER,
+                    moodle_id INTEGER,
+                    date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (utilisateur_id) REFERENCES utilisateurs (id),
+                    FOREIGN KEY (cohorte_id) REFERENCES cohortes (id)
+                )
+            ''')
+            
+            # ==========================================
+            # 3. TABLE COHORTES (Classes/Promotions)
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS cohortes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT UNIQUE NOT NULL,
+                    nom TEXT NOT NULL,
+                    annee_universitaire TEXT,
+                    niveau TEXT,
+                    actif BOOLEAN DEFAULT 1,
+                    date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            ''')
+            
+            # ==========================================
+            # 4. TABLE UNITÉS D'ENSEIGNEMENT (UE)
+            # Chaque UE peut être associée à UN enseignant
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS unites_enseignement (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL,
+                    nom TEXT NOT NULL,
+                    coefficient REAL DEFAULT 1.0,
+                    session TEXT,
+                    enseignant_id INTEGER,
+                    cohorte_id INTEGER,
+                    moodle_course_id INTEGER,
+                    actif BOOLEAN DEFAULT 1,
+                    date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (enseignant_id) REFERENCES utilisateurs (id),
+                    FOREIGN KEY (cohorte_id) REFERENCES cohortes (id),
+                    UNIQUE(code, session)
+                )
+            ''')
+            
+            # ==========================================
+            # 5. TABLE NOTES (Avec traçabilité optionnelle)
+            # Chaque note peut être liée à l'enseignant via l'UE
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS notes_ue (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    etudiant_id INTEGER NOT NULL,
+                    ue_id INTEGER NOT NULL,
+                    note REAL NOT NULL CHECK(note >= 0 AND note <= 20),
+                    type_evaluation TEXT DEFAULT 'Examen',
+                    etat TEXT,
+                    commence_le TIMESTAMP,
+                    termine_le TIMESTAMP,
+                    temps_utilise TEXT,
+                    date_import TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    importe_par INTEGER,
+                    source TEXT DEFAULT 'csv' CHECK(source IN ('csv', 'api', 'excel')),
+                    FOREIGN KEY (etudiant_id) REFERENCES etudiants (id) ON DELETE CASCADE,
+                    FOREIGN KEY (ue_id) REFERENCES unites_enseignement (id) ON DELETE CASCADE,
+                    FOREIGN KEY (importe_par) REFERENCES utilisateurs (id),
+                    UNIQUE(etudiant_id, ue_id, type_evaluation)
+                )
+            ''')
+            
+            # ==========================================
+            # 6. TABLE IMPORTS (Historique avec traçabilité optionnelle)
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS imports (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fichier_source TEXT,
+                    ue_id INTEGER,
+                    type_source TEXT CHECK(type_source IN ('csv', 'api', 'excel')),
+                    nombre_notes INTEGER,
+                    statut TEXT,
+                    importe_par INTEGER,
+                    date_import TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    metadata TEXT,
+                    FOREIGN KEY (importe_par) REFERENCES utilisateurs (id),
+                    FOREIGN KEY (ue_id) REFERENCES unites_enseignement (id)
+                )
+            ''')
+            
+            # ==========================================
+            # 7. TABLE LOGS CONNEXION (Audit)
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS logs_connexion (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    utilisateur_id INTEGER,
+                    date_connexion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    ip_adresse TEXT,
+                    succes BOOLEAN,
+                    FOREIGN KEY (utilisateur_id) REFERENCES utilisateurs (id)
+                )
+            ''')
+            
+            # ==========================================
+            # SUPPRESSION DES TABLES INUTILES
+            # ==========================================
+            # Supprimer uniquement les vraies tables obsolètes
+            tables_to_drop = [
+                'matieres',  # Remplacée par unites_enseignement
+                'acces_bulletins'  # Pas nécessaire pour ce projet
+            ]
+            
+            for table in tables_to_drop:
+                try:
+                    cursor.execute(f"DROP TABLE IF EXISTS {table}")
+                    logger.info(f"✓ Table '{table}' supprimée (non utilisée)")
+                except:
+                    pass
+            
+            # ==========================================
+            # TABLE BULLETINS CONSOLIDÉS
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS bulletins_consolides (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    etudiant_id INTEGER NOT NULL,
+                    cohorte_id INTEGER,
+                    session TEXT NOT NULL,
+                    annee_universitaire TEXT,
+                    moyenne_generale REAL,
+                    moyenne_session REAL,
+                    note_min REAL,
+                    note_max REAL,
+                    nombre_ues INTEGER DEFAULT 0,
+                    total_ue INTEGER DEFAULT 0,
+                    ue_validees INTEGER DEFAULT 0,
+                    ue_echouees INTEGER DEFAULT 0,
+                    total_credits REAL DEFAULT 0,
+                    credits_obtenus REAL DEFAULT 0,
+                    rang INTEGER,
+                    total_etudiants INTEGER,
+                    mention TEXT,
+                    decision TEXT,
+                    observation TEXT,
+                    statut TEXT,
+                    date_generation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    genere_par INTEGER,
+                    derniere_modification TIMESTAMP,
+                    metadata TEXT,
+                    FOREIGN KEY (etudiant_id) REFERENCES etudiants (id) ON DELETE CASCADE,
+                    FOREIGN KEY (cohorte_id) REFERENCES cohortes (id),
+                    FOREIGN KEY (genere_par) REFERENCES utilisateurs (id),
+                    UNIQUE(etudiant_id, session, annee_universitaire)
+                )
+            ''')
+            
+            # Ajouter note_min et note_max si la table existe déjà sans ces colonnes
+            cursor.execute("PRAGMA table_info(bulletins_consolides)")
+            columns = [col[1] for col in cursor.fetchall()]
+            
+            if 'note_min' not in columns:
+                try:
+                    cursor.execute("ALTER TABLE bulletins_consolides ADD COLUMN note_min REAL DEFAULT 0")
+                    self.conn.commit()
+                    logger.info("✓ Colonne note_min ajoutée à bulletins_consolides")
+                except Exception as e:
+                    logger.debug(f"Colonne note_min déjà présente ou erreur: {e}")
+            
+            if 'note_max' not in columns:
+                try:
+                    cursor.execute("ALTER TABLE bulletins_consolides ADD COLUMN note_max REAL DEFAULT 0")
+                    self.conn.commit()
+                    logger.info("✓ Colonne note_max ajoutée à bulletins_consolides")
+                except Exception as e:
+                    logger.debug(f"Colonne note_max déjà présente ou erreur: {e}")
+            
+            # NETTOYER les bulletins invalides (avec moyenne NULL ou 0)
+            try:
+                cursor.execute("DELETE FROM bulletins_consolides WHERE moyenne_generale IS NULL OR moyenne_generale = 0")
+                deleted = cursor.rowcount
+                if deleted > 0:
+                    self.conn.commit()
+                    logger.info(f"✓ {deleted} bulletins invalides supprimés")
+            except Exception as e:
+                logger.debug(f"Nettoyage bulletins: {e}")
+            
+            # ==========================================
+            # TABLE INDICATEURS DE PERFORMANCE
+            # ==========================================
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS indicateurs_performance (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    type_indicateur TEXT NOT NULL CHECK(type_indicateur IN ('global', 'cohorte', 'ue', 'etudiant', 'enseignant')),
+                    reference_id INTEGER,
+                    session TEXT,
+                    annee_universitaire TEXT,
+                    nombre_etudiants INTEGER DEFAULT 0,
+                    nombre_evaluations INTEGER DEFAULT 0,
+                    moyenne_generale REAL,
+                    moyenne_min REAL,
+                    moyenne_max REAL,
+                    ecart_type REAL,
+                    mediane REAL,
+                    taux_reussite REAL,
+                    taux_echec REAL,
+                    nombre_reussites INTEGER DEFAULT 0,
+                    nombre_echecs INTEGER DEFAULT 0,
+                    nb_mentions_excellent INTEGER DEFAULT 0,
+                    nb_mentions_tres_bien INTEGER DEFAULT 0,
+                    nb_mentions_bien INTEGER DEFAULT 0,
+                    nb_mentions_assez_bien INTEGER DEFAULT 0,
+                    nb_mentions_passable INTEGER DEFAULT 0,
+                    nb_mentions_insuffisant INTEGER DEFAULT 0,
+                    quartile_1 REAL,
+                    quartile_2 REAL,
+                    quartile_3 REAL,
+                    ue_code TEXT,
+                    ue_nom TEXT,
+                    coefficient REAL,
+                    enseignant_id INTEGER,
+                    etudiant_id INTEGER,
+                    rang INTEGER,
+                    total_credits REAL,
+                    credits_obtenus REAL,
+                    progression REAL,
+                    comparaison_session_precedente REAL,
+                    tendance TEXT,
+                    date_calcul TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    calcule_par INTEGER,
+                    metadata TEXT,
+                    FOREIGN KEY (enseignant_id) REFERENCES utilisateurs (id),
+                    FOREIGN KEY (etudiant_id) REFERENCES etudiants (id) ON DELETE CASCADE,
+                    FOREIGN KEY (calcule_par) REFERENCES utilisateurs (id)
+                )
+            ''')
+            
+            # ==========================================
+            # MIGRATION: Ajouter colonnes manquantes
+            # ==========================================
+            try:
+                # Vérifier et ajouter enseignant_id dans unites_enseignement
+                cursor.execute("PRAGMA table_info(unites_enseignement)")
+                ue_cols = [col[1] for col in cursor.fetchall()]
+                
+                if 'enseignant_id' not in ue_cols:
+                    logger.info("⚠️ Migration: Ajout colonne 'enseignant_id' dans unites_enseignement")
+                    cursor.execute('ALTER TABLE unites_enseignement ADD COLUMN enseignant_id INTEGER')
+                    self.conn.commit()
+                    logger.info("✅ Colonne 'enseignant_id' ajoutée")
+                
+                if 'moodle_course_id' not in ue_cols:
+                    cursor.execute('ALTER TABLE unites_enseignement ADD COLUMN moodle_course_id INTEGER')
+                    self.conn.commit()
+                
+                # Vérifier notes_ue
+                cursor.execute("PRAGMA table_info(notes_ue)")
+                notes_cols = [col[1] for col in cursor.fetchall()]
+                
+                if 'importe_par' not in notes_cols:
+                    logger.info("⚠️ Migration: Ajout colonne 'importe_par' dans notes_ue")
+                    cursor.execute('ALTER TABLE notes_ue ADD COLUMN importe_par INTEGER')
+                    self.conn.commit()
+                    logger.info("✅ Colonne 'importe_par' ajoutée")
+                
+                if 'source' not in notes_cols:
+                    cursor.execute("ALTER TABLE notes_ue ADD COLUMN source TEXT DEFAULT 'csv'")
+                    self.conn.commit()
+                
+                # Vérifier bulletins_consolides
+                cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='bulletins_consolides'")
+                if cursor.fetchone():
+                    cursor.execute("PRAGMA table_info(bulletins_consolides)")
+                    bulletin_cols = [col[1] for col in cursor.fetchall()]
+                    
+                    if 'nombre_ues' not in bulletin_cols:
+                        logger.info("⚠️ Migration: Ajout colonne 'nombre_ues' dans bulletins_consolides")
+                        cursor.execute('ALTER TABLE bulletins_consolides ADD COLUMN nombre_ues INTEGER DEFAULT 0')
+                        self.conn.commit()
+                        logger.info("✅ Colonne 'nombre_ues' ajoutée")
+                    
+                    if 'statut' not in bulletin_cols:
+                        logger.info("⚠️ Migration: Ajout colonne 'statut' dans bulletins_consolides")
+                        cursor.execute('ALTER TABLE bulletins_consolides ADD COLUMN statut TEXT')
+                        self.conn.commit()
+                        logger.info("✅ Colonne 'statut' ajoutée")
+                
+            except Exception as e:
+                logger.warning(f"⚠️ Migration warning: {e}")
+            
+            # ==========================================
+            # INDEXES POUR PERFORMANCE
+            # ==========================================
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_notes_etudiant ON notes_ue(etudiant_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_notes_ue ON notes_ue(ue_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_ue_enseignant ON unites_enseignement(enseignant_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_etudiants_cohorte ON etudiants(cohorte_id)')
+            
+            # Indexes bulletins
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_bulletins_etudiant ON bulletins_consolides(etudiant_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_bulletins_session ON bulletins_consolides(session)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_bulletins_cohorte ON bulletins_consolides(cohorte_id)')
+            
+            # Indexes indicateurs
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_indicateurs_type ON indicateurs_performance(type_indicateur)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_indicateurs_reference ON indicateurs_performance(reference_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_indicateurs_session ON indicateurs_performance(session)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_indicateurs_etudiant ON indicateurs_performance(etudiant_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_indicateurs_enseignant ON indicateurs_performance(enseignant_id)')
+            
+            self.conn.commit()
+            logger.info("✅ Base de données initialisée - COMPATIBLE MODE DEV + PRODUCTION")
+            
+        except sqlite3.Error as e:
+            logger.error(f"❌ Erreur initialisation DB : {str(e)}")
+    
+    def insert_student(self, nom: str, prenom: str = "", numero_ligne: int = None, 
+                      utilisateur_id: Optional[int] = None, cohorte_id: Optional[int] = None, 
+                      conn: Optional[sqlite3.Connection] = None) -> int:
+        """Insère un étudiant avec nom, prénom (auto-migration si nécessaire)"""
+        should_close = False
+        if conn is None:
+            conn = self.get_connection()
+            should_close = True
+        
+        try:
+            cursor = conn.cursor()
+            
+            # Vérifier les colonnes existantes
+            cursor.execute("PRAGMA table_info(etudiants)")
+            columns = [col[1] for col in cursor.fetchall()]
+            
+            # MIGRATION: Ajouter colonne 'prenom' si manquante
+            if 'prenom' not in columns:
+                logger.info("⚠️ Colonne 'prenom' manquante, ajout automatique...")
+                cursor.execute('ALTER TABLE etudiants ADD COLUMN prenom TEXT')
+                conn.commit()
+                logger.info("✅ Colonne 'prenom' ajoutée")
+            
+            # MIGRATION: Ajouter colonne 'cohorte_id' si manquante
+            if 'cohorte_id' not in columns:
+                logger.info("⚠️ Colonne 'cohorte_id' manquante, ajout automatique...")
+                cursor.execute('ALTER TABLE etudiants ADD COLUMN cohorte_id INTEGER')
+                conn.commit()
+                logger.info("✅ Colonne 'cohorte_id' ajoutée")
+            
+            # VÉRIFIER SI L'ÉTUDIANT EXISTE DÉJÀ (éviter doublons)
+            if prenom:
+                cursor.execute('SELECT id FROM etudiants WHERE nom = ? AND (prenom = ? OR prenom IS NULL)', (nom, prenom))
+            else:
+                cursor.execute('SELECT id FROM etudiants WHERE nom = ? AND prenom IS NULL', (nom,))
+            
+            result = cursor.fetchone()
+            if result:
+                # Étudiant existe, mettre à jour prenom et cohorte_id si fourni
+                if prenom:
+                    cursor.execute('UPDATE etudiants SET prenom = ?, cohorte_id = ? WHERE id = ?', 
+                                 (prenom, cohorte_id, result[0]))
+                elif cohorte_id:
+                    cursor.execute('UPDATE etudiants SET cohorte_id = ? WHERE id = ?', (cohorte_id, result[0]))
+                conn.commit()
+                return result[0]
+            
+            # Si l'étudiant n'existe pas avec cette combinaison, vérifier si un étudiant existe avec seulement le nom
+            cursor.execute('SELECT id, prenom FROM etudiants WHERE nom = ?', (nom,))
+            result = cursor.fetchone()
+            if result:
+                # Un étudiant avec ce nom existe déjà, mettre à jour ses informations
+                if prenom and result[1] is None:
+                    # Mettre à jour le prénom s'il était vide
+                    cursor.execute('UPDATE etudiants SET prenom = ?, cohorte_id = ? WHERE id = ?', 
+                                 (prenom, cohorte_id, result[0]))
+                    conn.commit()
+                    return result[0]
+                elif not prenom or result[1] == prenom:
+                    # Même étudiant, juste mettre à jour cohorte_id
+                    if cohorte_id:
+                        cursor.execute('UPDATE etudiants SET cohorte_id = ? WHERE id = ?', (cohorte_id, result[0]))
+                        conn.commit()
+                    return result[0]
+                # Sinon, c'est un étudiant différent avec le même nom, continuer l'insertion
+            
+            # Construire requête d'insertion dynamique
+            cols = ['nom']
+            vals = [nom]
+            
+            if prenom:
+                cols.append('prenom')
+                vals.append(prenom)
+            
+            if numero_ligne:
+                cols.append('numero_ligne')
+                vals.append(numero_ligne)
+            
+            if utilisateur_id:
+                cols.append('utilisateur_id')
+                vals.append(utilisateur_id)
+            
+            if cohorte_id:
+                cols.append('cohorte_id')
+                vals.append(cohorte_id)
+            
+            placeholders = ','.join(['?' for _ in vals])
+            query = f"INSERT INTO etudiants ({','.join(cols)}) VALUES ({placeholders})"
+            
+            try:
+                cursor.execute(query, vals)
+                conn.commit()
+                student_id = cursor.lastrowid
+                return student_id
+            except sqlite3.IntegrityError as ie:
+                # Si erreur de contrainte unique, retourner l'ID existant
+                logger.warning(f"⚠️ Étudiant déjà existant: {nom} {prenom}")
+                cursor.execute('SELECT id FROM etudiants WHERE nom = ? AND (prenom = ? OR prenom IS NULL) LIMIT 1', 
+                             (nom, prenom if prenom else None))
+                result = cursor.fetchone()
+                if result:
+                    return result[0]
+                raise ie
+            
+        except Exception as e:
+            logger.error(f"❌ Erreur insert_student: {str(e)}")
+            raise
+        finally:
+            if should_close and conn:
+                try:
+                    conn.close()
+                except:
+                    pass
+    
+    def insert_subject(self, nom: str, coefficient: float = 1.0, 
+                      enseignant_id: Optional[int] = None, session: str = 'Session 1') -> int:
+        """Insère une UE (unité d'enseignement) et retourne son ID"""
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        try:
+            code = nom[:10]
+            # Vérifier si l'UE existe déjà avec EXACTEMENT le même code ET session
+            cursor.execute(
+                'SELECT id FROM unites_enseignement WHERE code = ? AND session = ?',
+                (code, session)
+            )
+            result = cursor.fetchone()
+            if result:
+                # Mettre à jour l'enseignant et le nom si fourni
+                if enseignant_id:
+                    cursor.execute(
+                        'UPDATE unites_enseignement SET enseignant_id = ?, coefficient = ?, nom = ? WHERE id = ?',
+                        (enseignant_id, coefficient, nom, result[0])
+                    )
+                    conn.commit()
+                conn.close()
+                return result[0]
+            
+            # Insérer nouvelle UE
+            cursor.execute(
+                'INSERT INTO unites_enseignement (code, nom, coefficient, enseignant_id, session) VALUES (?, ?, ?, ?, ?)',
+                (code, nom, coefficient, enseignant_id, session)
+            )
+            conn.commit()
+            ue_id = cursor.lastrowid
+            conn.close()
+            return ue_id
+        except sqlite3.IntegrityError:
+            # En cas d'erreur, récupérer l'UE existante avec code ET session
+            cursor.execute('SELECT id FROM unites_enseignement WHERE code = ? AND session = ?', (code, session))
+            result = cursor.fetchone()
+            if result:
+                conn.close()
+                return result[0]
+            # Fallback: chercher par nom ET session
+            cursor.execute('SELECT id FROM unites_enseignement WHERE nom = ? AND session = ?', (nom, session))
+            result = cursor.fetchone()
+            conn.close()
+            return result[0] if result else None
+    
+    def consolidate_notes(self, df_notes: pd.DataFrame, 
+                         user_id: Optional[int] = None, source: str = 'api') -> bool:
+        """
+        Consolide les notes dans la table unifiée notes_ue
+        
+        Args:
+            df_notes: DataFrame avec les notes (colonnes: etudiant, matiere, note, coefficient)
+            user_id: ID de l'utilisateur qui importe
+            source: Source des données ('api' ou 'csv')
+            
+        Returns:
+            True si succès
+        """
+        conn = None
+        try:
+            logger.info(f"🔄 Consolidation de {len(df_notes)} notes, source={source}")
+            
+            conn = self.get_connection()
+            cursor = conn.cursor()
+            
+            imported_count = 0
+            
+            for idx, row in df_notes.iterrows():
+                try:
+                    # Extraire le nom de l'étudiant
+                    nom_etudiant = str(row['etudiant']).strip()
+                    parts = nom_etudiant.split()
+                    
+                    if len(parts) >= 2:
+                        prenom = parts[0]
+                        nom = ' '.join(parts[1:])
+                    else:
+                        prenom = ""
+                        nom = nom_etudiant
+                    
+                    # Insérer/récupérer l'étudiant (passer la connexion existante pour éviter database locked)
+                    etudiant_id = self.insert_student(nom, prenom, conn=conn)
+                    
+                    # Insérer/récupérer l'UE
+                    matiere_nom = str(row['matiere']).strip()
+                    coefficient = float(row.get('coefficient', 1.0))
+                    session = row.get('session', 'Session 1')
+                    
+                    # Vérifier si l'UE existe avec EXACTEMENT le même code ET session
+                    cursor.execute("""
+                        SELECT id FROM unites_enseignement WHERE code = ? AND session = ?
+                    """, (matiere_nom[:10], session))
+                    result = cursor.fetchone()
+                    
+                    if result:
+                        ue_id = result[0]
+                        # Mettre à jour le coefficient et le nom si nécessaire
+                        cursor.execute("""
+                            UPDATE unites_enseignement SET coefficient = ?, nom = ? WHERE id = ?
+                        """, (coefficient, matiere_nom, ue_id))
+                    else:
+                        # Créer l'UE avec gestion des doublons
+                        try:
+                            cursor.execute("""
+                                INSERT INTO unites_enseignement (code, nom, coefficient, session)
+                                VALUES (?, ?, ?, ?)
+                            """, (matiere_nom[:10], matiere_nom, coefficient, session))
+                            ue_id = cursor.lastrowid
+                        except sqlite3.IntegrityError:
+                            # Si erreur unique constraint, récupérer l'UE existante avec code ET session
+                            cursor.execute("""
+                                SELECT id FROM unites_enseignement WHERE code = ? AND session = ?
+                            """, (matiere_nom[:10], session))
+                            result = cursor.fetchone()
+                            if result:
+                                ue_id = result[0]
+                            else:
+                                # Fallback: chercher par nom ET session
+                                cursor.execute("""
+                                    SELECT id FROM unites_enseignement WHERE nom = ? AND session = ?
+                                """, (matiere_nom, session))
+                                result = cursor.fetchone()
+                                if result:
+                                    ue_id = result[0]
+                                else:
+                                    raise
+                    
+                    # Insérer la note dans notes_ue
+                    note = float(row['note'])
+                    cursor.execute("""
+                        INSERT OR REPLACE INTO notes_ue 
+                        (etudiant_id, ue_id, note, source, importe_par, date_import)
+                        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    """, (etudiant_id, ue_id, note, source, user_id))
+                    
+                    imported_count += 1
+                    
+                except Exception as e:
+                    logger.warning(f"⚠️ Erreur import ligne: {str(e)}")
+                    continue
+            
+            conn.commit()
+            logger.info(f"✓ {imported_count} notes consolidées dans notes_ue")
+            print(f"✅ CONSOLIDATE_NOTES: {imported_count} notes insérées en base")
+            return True
+            
+        except Exception as e:
+            logger.error(f"❌ Erreur consolidation : {str(e)}")
+            import traceback
+            traceback.print_exc()
+            print(f"❌ CONSOLIDATE_NOTES ERREUR: {str(e)}")
+            return False
+        finally:
+            if conn:
+                try:
+                    conn.close()
+                except:
+                    pass
+    
+    def save_results(self, df_moyennes: pd.DataFrame) -> bool:
+        """
+        Sauvegarde les résultats calculés
+        
+        Args:
+            df_moyennes: DataFrame avec les moyennes
+            
+        Returns:
+            True si succès
+        """
+        try:
+            cursor = self.conn.cursor()
+            
+            # Ajouter le rang si absent
+            if 'rang' not in df_moyennes.columns:
+                df_moyennes = df_moyennes.sort_values(
+                    'moyenne_generale', 
+                    ascending=False
+                ).reset_index(drop=True)
+                df_moyennes['rang'] = range(1, len(df_moyennes) + 1)
+            
+            for _, row in df_moyennes.iterrows():
+                # Récupérer l'ID de l'étudiant
+                cursor.execute(
+                    'SELECT id FROM etudiants WHERE nom = ?',
+                    (row['etudiant'],)
+                )
+                result = cursor.fetchone()
+                if result:
+                    etudiant_id = result[0]
+                    
+                    cursor.execute('''
+                        INSERT INTO resultats 
+                        (etudiant_id, moyenne_generale, moyenne_simple, 
+                         mention, statut, rang)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    ''', (
+                        etudiant_id,
+                        row['moyenne_generale'],
+                        row.get('moyenne_simple', row['moyenne_generale']),
+                        row['mention'],
+                        row['statut'],
+                        row['rang']
+                    ))
+            
+            self.conn.commit()
+            logger.info(f"✓ Résultats de {len(df_moyennes)} étudiants sauvegardés")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Erreur sauvegarde résultats : {str(e)}")
+            self.conn.rollback()
+            return False
+    
+    def save_indicators(self, indicators: Dict) -> bool:
+        """Sauvegarde les indicateurs globaux"""
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute('''
+                INSERT INTO indicateurs 
+                (nombre_etudiants, moyenne_classe, mediane_classe, 
+                 ecart_type, taux_reussite, taux_excellence, note_min, note_max)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                indicators['nombre_etudiants'],
+                indicators['moyenne_classe'],
+                indicators['mediane_classe'],
+                indicators['ecart_type'],
+                indicators['taux_reussite'],
+                indicators['taux_excellence'],
+                indicators.get('note_min', 0),
+                indicators.get('note_max', 20)
+            ))
+            self.conn.commit()
+            logger.info("✓ Indicateurs sauvegardés")
+            return True
+        except Exception as e:
+            logger.error(f"Erreur sauvegarde indicateurs : {str(e)}")
+            return False
+    
+    def log_import(self, fichier: str, nb_lignes: int, statut: str = "SUCCESS", 
+                   user_id: Optional[int] = None):
+        """Enregistre un import dans l'historique"""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT INTO imports (fichier_source, nombre_lignes, statut, importe_par)
+            VALUES (?, ?, ?, ?)
+        ''', (fichier, nb_lignes, statut, user_id))
+        self.conn.commit()
+    
+    def log_bulletin_access(self, user_id: int, etudiant_nom: str, 
+                           type_acces: str = "consultation"):
+        """Log l'accès à un bulletin"""
+        cursor = self.conn.cursor()
+        cursor.execute('SELECT id FROM etudiants WHERE nom = ?', (etudiant_nom,))
+        result = cursor.fetchone()
+        if result:
+            etudiant_id = result[0]
+            cursor.execute('''
+                INSERT INTO acces_bulletins (utilisateur_id, etudiant_id, type_acces)
+                VALUES (?, ?, ?)
+            ''', (user_id, etudiant_id, type_acces))
+            self.conn.commit()
+    
+    def get_all_results(self) -> pd.DataFrame:
+        """Récupère tous les résultats"""
+        query = '''
+            SELECT 
+                e.nom as etudiant,
+                r.moyenne_generale,
+                r.moyenne_simple,
+                r.mention,
+                r.statut,
+                r.rang,
+                r.date_calcul
+            FROM resultats r
+            JOIN etudiants e ON r.etudiant_id = e.id
+            ORDER BY r.rang
+        '''
+        conn = self.get_connection()
+        try:
+            return pd.read_sql_query(query, conn)
+        finally:
+            conn.close()
+    
+    def get_student_details(self, nom_etudiant: str) -> Dict:
+        """Récupère les détails d'un étudiant"""
+        query_notes = '''
+            SELECT 
+                m.nom as matiere,
+                n.note,
+                m.coefficient
+            FROM notes n
+            JOIN etudiants e ON n.etudiant_id = e.id
+            JOIN matieres m ON n.matiere_id = m.id
+            WHERE e.nom = ?
+            ORDER BY m.nom
+        '''
+        query_result = '''
+            SELECT 
+                r.moyenne_generale,
+                r.mention,
+                r.statut,
+                r.rang
+            FROM resultats r
+            JOIN etudiants e ON r.etudiant_id = e.id
+            WHERE e.nom = ?
+        '''
+        conn = self.get_connection()
+        try:
+            df_notes = pd.read_sql_query(query_notes, conn, params=(nom_etudiant,))
+            df_result = pd.read_sql_query(query_result, conn, params=(nom_etudiant,))
+            
+            return {
+                'notes': df_notes,
+                'resultats': df_result.to_dict('records')[0] if not df_result.empty else {}
+            }
+        finally:
+            conn.close()
+    
+    def get_results_by_teacher(self, enseignant_id: int) -> pd.DataFrame:
+        """Récupère les résultats des étudiants d'un enseignant"""
+        query = '''
+            SELECT DISTINCT
+                e.nom as etudiant,
+                r.moyenne_generale,
+                r.mention,
+                r.statut,
+                r.rang
+            FROM resultats r
+            JOIN etudiants e ON r.etudiant_id = e.id
+            JOIN notes n ON n.etudiant_id = e.id
+            JOIN matieres m ON n.matiere_id = m.id
+            WHERE m.enseignant_id = ?
+            ORDER BY r.rang
+        '''
+        conn = self.get_connection()
+        try:
+            return pd.read_sql_query(query, conn, params=(enseignant_id,))
+        finally:
+            conn.close()
+    
+    def get_subject_statistics(self, matiere_nom: Optional[str] = None) -> pd.DataFrame:
+        """Récupère les statistiques par matière"""
+        conn = self.get_connection()
+        try:
+            if matiere_nom:
+                query = '''
+                    SELECT 
+                        m.nom as matiere,
+                        COUNT(n.note) as nb_notes,
+                        AVG(n.note) as moyenne,
+                        MIN(n.note) as min,
+                        MAX(n.note) as max
+                    FROM notes n
+                    JOIN matieres m ON n.matiere_id = m.id
+                    WHERE m.nom = ?
+                    GROUP BY m.nom
+                '''
+                return pd.read_sql_query(query, conn, params=(matiere_nom,))
+            else:
+                query = '''
+                    SELECT 
+                        m.nom as matiere,
+                        m.coefficient,
+                        COUNT(n.note) as nb_notes,
+                        AVG(n.note) as moyenne,
+                        MIN(n.note) as min,
+                        MAX(n.note) as max
+                    FROM notes n
+                    JOIN matieres m ON n.matiere_id = m.id
+                    GROUP BY m.id, m.nom, m.coefficient
+                    ORDER BY m.nom
+                '''
+                return pd.read_sql_query(query, conn)
+        finally:
+            conn.close()
+    
+    def add_user(self, username: str, password_hash: str, nom: str, 
+                 prenom: str = None, email: str = None, role: str = 'etudiant', actif: bool = True) -> bool:
+        """
+        Ajoute un nouvel utilisateur à la base de données
+        
+        Args:
+            username: Nom d'utilisateur unique
+            password_hash: Hash du mot de passe
+            nom: Nom de famille
+            prenom: Prénom (optionnel)
+            email: Adresse email
+            role: Rôle (admin, enseignant, etudiant) - NE PAS MODIFIER CET ORDRE
+            actif: Si l'utilisateur est actif
+            
+        Returns:
+            True si succès, False si l'utilisateur existe déjà
+        """
+        try:
+            # Validation du rôle AVANT insertion
+            valid_roles = ['admin', 'enseignant', 'etudiant']
+            if role not in valid_roles:
+                logger.error(f"❌ Rôle invalide: {role}. Attendu: {valid_roles}")
+                return False
+            
+            cursor = self.conn.cursor()
+            
+            # Debug: Afficher ce qui va être inséré
+            logger.info(f"📝 Création utilisateur: {username} avec rôle '{role}'")
+            
+            cursor.execute('''
+                INSERT INTO utilisateurs 
+                (username, password_hash, nom, prenom, email, role, actif)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (username, password_hash, nom, prenom, email, role, actif))
+            self.conn.commit()
+            
+            # Vérification: relire l'utilisateur créé
+            cursor.execute('SELECT role FROM utilisateurs WHERE username = ?', (username,))
+            result = cursor.fetchone()
+            actual_role = result[0] if result else 'ERREUR'
+            
+            if actual_role == role:
+                logger.info(f"✅ Utilisateur créé: {username} (rôle: {role})")
+                return True
+            else:
+                logger.error(f"❌ Rôle incorrect après création: attendu '{role}', obtenu '{actual_role}'")
+                return False
+                
+        except sqlite3.IntegrityError:
+            logger.warning(f"⚠ Utilisateur {username} existe déjà")
+            return False
+        except Exception as e:
+            logger.error(f"❌ Erreur création utilisateur: {str(e)}")
+            self.conn.rollback()
+            return False
+    
+    def authenticate(self, username: str, password_hash: str) -> Optional[Dict]:
+        """
+        Authentifie un utilisateur
+        
+        Args:
+            username: Nom d'utilisateur
+            password_hash: Hash du mot de passe
+            
+        Returns:
+            Informations utilisateur si authentifié, None sinon
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT id, username, nom, prenom, email, role, actif
+            FROM utilisateurs
+            WHERE username = ? AND password_hash = ? AND actif = 1
+        ''', (username, password_hash))
+        
+        result = cursor.fetchone()
+        if result:
+            # Mettre à jour la dernière connexion
+            cursor.execute('''
+                UPDATE utilisateurs 
+                SET derniere_connexion = CURRENT_TIMESTAMP
+                WHERE id = ?
+            ''', (result[0],))
+            self.conn.commit()
+            
+            # Log la connexion
+            self.log_connexion(result[0], True)
+            
+            return {
+                'id': result[0],
+                'username': result[1],
+                'nom': result[2],
+                'prenom': result[3],
+                'email': result[4],
+                'role': result[5],
+                'actif': result[6]
+            }
+        
+        # Log l'échec de connexion
+        cursor.execute('SELECT id FROM utilisateurs WHERE username = ?', (username,))
+        user = cursor.fetchone()
+        if user:
+            self.log_connexion(user[0], False)
+        
+        return None
+    
+    def get_user_by_username(self, username: str) -> Optional[Dict]:
+        """Récupère un utilisateur par son username"""
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT id, username, nom, prenom, email, role, actif, date_creation
+                FROM utilisateurs
+                WHERE username = ?
+            ''', (username,))
+            
+            result = cursor.fetchone()
+            if result:
+                return {
+                    'id': result[0],
+                    'username': result[1],
+                    'nom': result[2],
+                    'prenom': result[3],
+                    'email': result[4],
+                    'role': result[5],
+                    'actif': result[6],
+                    'date_creation': result[7]
+                }
+            return None
+        finally:
+            conn.close()
+    
+    def update_password(self, username: str, new_password_hash: str) -> bool:
+        """Met à jour le mot de passe d'un utilisateur"""
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute('''
+                UPDATE utilisateurs 
+                SET password_hash = ?
+                WHERE username = ?
+            ''', (new_password_hash, username))
+            self.conn.commit()
+            logger.info(f"✓ Mot de passe mis à jour pour {username}")
+            return cursor.rowcount > 0
+        except Exception as e:
+            logger.error(f"Erreur mise à jour mot de passe: {str(e)}")
+            return False
+    
+    def delete_user(self, username: str) -> bool:
+        """Supprime un utilisateur de la base de données"""
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute('DELETE FROM utilisateurs WHERE username = ?', (username,))
+            self.conn.commit()
+            if cursor.rowcount > 0:
+                logger.info(f"✓ Utilisateur {username} supprimé")
+                return True
+            return False
+        except Exception as e:
+            logger.error(f"Erreur suppression utilisateur: {str(e)}")
+            return False
+    
+    def list_users_by_role(self, role: str) -> List[Dict]:
+        """Liste tous les utilisateurs d'un certain rôle"""
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT id, username, nom, prenom, email, role, actif, date_creation
+                FROM utilisateurs
+                WHERE role = ?
+                ORDER BY nom, prenom
+            ''', (role,))
+            
+            users = []
+            for row in cursor.fetchall():
+                users.append({
+                    'id': row[0],
+                    'username': row[1],
+                    'nom': row[2],
+                    'prenom': row[3],
+                    'email': row[4],
+                    'role': row[5],
+                    'actif': row[6],
+                    'date_creation': row[7]
+                })
+            return users
+        finally:
+            conn.close()
+    
+    def log_connexion(self, user_id: int, succes: bool, ip: str = None):
+        """Log une tentative de connexion"""
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute('''
+                INSERT INTO logs_connexion (utilisateur_id, succes, ip_adresse)
+                VALUES (?, ?, ?)
+            ''', (user_id, succes, ip))
+            self.conn.commit()
+        except Exception as e:
+            logger.error(f"Erreur log connexion: {str(e)}")
+    
+    # ==========================================
+    # FONCTIONS DE FILTRAGE PAR ENSEIGNANT
+    # ==========================================
+    
+    def get_notes_by_enseignant(self, enseignant_id: int) -> pd.DataFrame:
+        """
+        Récupère UNIQUEMENT les notes des UE d'un enseignant
+        CONFIDENTIALITÉ: Un enseignant ne voit QUE ses notes
+        """
+        query = '''
+            SELECT 
+                e.nom || ' ' || COALESCE(e.prenom, '') as etudiant,
+                ue.code as code_ue,
+                ue.nom as matiere,
+                n.note,
+                n.type_evaluation,
+                n.date_import,
+                n.source
+            FROM notes_ue n
+            JOIN etudiants e ON n.etudiant_id = e.id
+            JOIN unites_enseignement ue ON n.ue_id = ue.id
+            WHERE ue.enseignant_id = ?
+            ORDER BY ue.nom, e.nom
+        '''
+        conn = self.get_connection()
+        try:
+            df = pd.read_sql_query(query, conn, params=(enseignant_id,))
+            logger.info(f"✅ Notes enseignant {enseignant_id}: {len(df)} lignes")
+            return df
+        finally:
+            conn.close()
+    
+    def get_ues_by_enseignant(self, enseignant_id: int) -> List[Dict]:
+        """Liste les UE d'un enseignant"""
+        query = '''
+            SELECT id, code, nom, coefficient, session, cohorte_id
+            FROM unites_enseignement
+            WHERE enseignant_id = ? AND actif = 1
+            ORDER BY nom
+        '''
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(query, (enseignant_id,))
+            ues = []
+            for row in cursor.fetchall():
+                ues.append({
+                    'id': row[0],
+                    'code': row[1],
+                    'nom': row[2],
+                    'coefficient': row[3],
+                    'session': row[4],
+                    'cohorte_id': row[5]
+                })
+            return ues
+        finally:
+            conn.close()
+    
+    def get_etudiants_by_ue(self, ue_id: int) -> List[Dict]:
+        """Liste les étudiants ayant des notes dans une UE"""
+        query = '''
+            SELECT DISTINCT
+                e.id, e.nom, e.prenom, e.email, n.note
+            FROM etudiants e
+            JOIN notes_ue n ON e.id = n.etudiant_id
+            WHERE n.ue_id = ?
+            ORDER BY e.nom, e.prenom
+        '''
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(query, (ue_id,))
+            etudiants = []
+            for row in cursor.fetchall():
+                etudiants.append({
+                    'id': row[0],
+                    'nom': row[1],
+                    'prenom': row[2],
+                    'email': row[3],
+                    'note': row[4]
+                })
+            return etudiants
+        finally:
+            conn.close()
+    
+    def get_notes_by_etudiant(self, etudiant_id: int) -> pd.DataFrame:
+        """Récupère les notes d'un étudiant"""
+        query = '''
+            SELECT 
+                ue.code as code_ue,
+                ue.nom as matiere,
+                n.note,
+                n.type_evaluation,
+                n.date_import,
+                u.nom || ' ' || COALESCE(u.prenom, '') as enseignant
+            FROM notes_ue n
+            JOIN unites_enseignement ue ON n.ue_id = ue.id
+            LEFT JOIN utilisateurs u ON ue.enseignant_id = u.id
+            WHERE n.etudiant_id = ?
+            ORDER BY ue.nom
+        '''
+        conn = self.get_connection()
+        try:
+            return pd.read_sql_query(query, conn, params=(etudiant_id,))
+        finally:
+            conn.close()
+    
+    def calculer_indicateurs_enseignant(self, enseignant_id: int) -> Dict:
+        """Calcule les indicateurs de performance pour un enseignant"""
+        query = '''
+            SELECT 
+                COUNT(DISTINCT n.etudiant_id) as nb_etudiants,
+                COUNT(n.id) as nb_notes,
+                AVG(n.note) as moyenne,
+                MIN(n.note) as note_min,
+                MAX(n.note) as note_max,
+                COUNT(DISTINCT n.ue_id) as nb_ues
+            FROM notes_ue n
+            JOIN unites_enseignement ue ON n.ue_id = ue.id
+            WHERE ue.enseignant_id = ?
+        '''
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(query, (enseignant_id,))
+            result = cursor.fetchone()
+            
+            if result and result[0]:
+                # Calcul taux de réussite
+                cursor.execute('''
+                    SELECT COUNT(*) 
+                    FROM notes_ue n
+                    JOIN unites_enseignement ue ON n.ue_id = ue.id
+                    WHERE ue.enseignant_id = ? AND n.note >= 10
+                ''', (enseignant_id,))
+                reussis = cursor.fetchone()[0]
+                
+                return {
+                    'nb_etudiants': result[0],
+                    'nb_notes': result[1],
+                    'moyenne_classe': round(result[2], 2) if result[2] else 0,
+                    'note_min': result[3],
+                    'note_max': result[4],
+                    'nb_ues': result[5],
+                    'taux_reussite': round((reussis / result[1] * 100), 1) if result[1] > 0 else 0
+                }
+            return None
+        finally:
+            conn.close()
+    
+    def get_latest_indicators(self) -> Optional[Dict]:
+        """Récupère les derniers indicateurs calculés - Calculé à la volée"""
+        return None
+    
+    def get_import_history(self, limit: int = 10) -> pd.DataFrame:
+        """Récupère l'historique des imports"""
+        query = '''
+            SELECT 
+                i.fichier_source,
+                i.nombre_lignes,
+                i.statut,
+                i.date_import,
+                u.nom as importe_par
+            FROM imports i
+            LEFT JOIN utilisateurs u ON i.importe_par = u.id
+            ORDER BY i.date_import DESC
+            LIMIT ?
+        '''
+        conn = self.get_connection()
+        try:
+            return pd.read_sql_query(query, conn, params=(limit,))
+        finally:
+            conn.close()
+    
+    def get_student_by_user(self, user_id: int) -> Optional[str]:
+        """Récupère le nom de l'étudiant associé à un utilisateur"""
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT nom || ' ' || COALESCE(prenom, '') FROM etudiants WHERE utilisateur_id = ?
+            ''', (user_id,))
+            result = cursor.fetchone()
+            return result[0].strip() if result else None
+        finally:
+            conn.close()
+    
+    def link_user_to_student(self, user_id: int, student_name: str) -> bool:
+        """Associe un utilisateur à un étudiant"""
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute('''
+                UPDATE etudiants 
+                SET utilisateur_id = ? 
+                WHERE nom || ' ' || COALESCE(prenom, '') = ?
+            ''', (user_id, student_name))
+            conn.commit()
+            conn.close()
+            return True
+        except Exception as e:
+            logger.error(f"Erreur association utilisateur-étudiant: {str(e)}")
+            conn.close()
+            return False
+    
+    # ===== MOTEUR DE GÉNÉRATION DE BULLETINS =====
+    
+    def generer_bulletins_consolides(self, cohorte_id: Optional[int] = None) -> Dict:
+        """
+        Génère les bulletins consolidés à partir de notes_ue
+        Calcule moyennes, mentions, statuts pour chaque étudiant
+        
+        Returns:
+            Statistiques de génération
+        """
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        
+        try:
+            logger.info("🔄 GENERER_BULLETINS: Début génération")
+            print(f"🔄 GENERER_BULLETINS: Début génération")
+            
+            # Récupérer toutes les notes depuis notes_ue
+            query = """
+                SELECT 
+                    e.id,
+                    e.nom || ' ' || COALESCE(e.prenom, '') as nom_complet,
+                    ue.nom as matiere,
+                    ue.coefficient,
+                    n.note
+                FROM notes_ue n
+                JOIN etudiants e ON n.etudiant_id = e.id
+                JOIN unites_enseignement ue ON n.ue_id = ue.id
+                WHERE n.note IS NOT NULL
+            """
+            
+            if cohorte_id:
+                query += " AND e.cohorte_id = ?"
+                df_notes = pd.read_sql_query(query, conn, params=(cohorte_id,))
+            else:
+                df_notes = pd.read_sql_query(query, conn)
+            
+            logger.info(f"📊 GENERER_BULLETINS: {len(df_notes)} notes récupérées")
+            print(f"📊 GENERER_BULLETINS: {len(df_notes)} notes récupérées")
+            
+            if df_notes.empty:
+                logger.warning("Aucune note trouvée pour générer les bulletins")
+                print("⚠️ GENERER_BULLETINS: Aucune note trouvée")
+                return {'bulletins_generes': 0}
+            
+            # Calculer les moyennes par étudiant
+            etudiants = df_notes.groupby(['id', 'nom_complet'])
+            bulletins_generes = 0
+            
+            for (etudiant_id, nom), groupe in etudiants:
+                # Calcul moyenne pondérée
+                notes = groupe['note'].values
+                coeffs = groupe['coefficient'].values
+                
+                # Vérifier que les notes sont valides
+                if len(notes) == 0 or coeffs.sum() == 0:
+                    logger.warning(f"⚠️ Pas de notes valides pour étudiant {etudiant_id}")
+                    continue
+                
+                moyenne = float((notes * coeffs).sum() / coeffs.sum())
+                
+                # Validation de la moyenne
+                if moyenne < 0 or moyenne > 20:
+                    logger.warning(f"⚠️ Moyenne invalide pour {nom}: {moyenne}")
+                    continue
+                
+                # Log pour les 3 premiers calculs
+                if bulletins_generes < 3:
+                    logger.info(f"   🔢 Calcul {bulletins_generes + 1}: {nom} → notes={notes}, coeffs={coeffs} → moyenne={moyenne:.2f}")
+                
+                # Calcul min/max
+                note_min = float(notes.min())
+                note_max = float(notes.max())
+                nb_ues = len(notes)
+                
+                # Mention
+                if moyenne >= 16:
+                    mention = "Très Bien"
+                elif moyenne >= 14:
+                    mention = "Bien"
+                elif moyenne >= 12:
+                    mention = "Assez Bien"
+                elif moyenne >= 10:
+                    mention = "Passable"
+                else:
+                    mention = "Insuffisant"
+                
+                # Statut
+                statut = "Admis" if moyenne >= 10 else "Ajourné"
+                
+                # Nombre UEs validées/échouées
+                ue_validees = sum(notes >= 10)
+                ue_echouees = sum(notes < 10)
+                
+                # Vérifier quelles colonnes existent (optimisé: une seule fois)
+                if bulletins_generes == 0:
+                    cursor.execute("PRAGMA table_info(bulletins_consolides)")
+                    colonnes_existantes = [col[1] for col in cursor.fetchall()]
+                    has_note_min = 'note_min' in colonnes_existantes
+                    has_note_max = 'note_max' in colonnes_existantes
+                
+                # Insérer avec gestion d'erreur robuste
+                try:
+                    if has_note_min and has_note_max:
+                        cursor.execute("""
+                            INSERT OR REPLACE INTO bulletins_consolides
+                            (etudiant_id, session, nombre_ues, total_ue, ue_validees, ue_echouees,
+                             moyenne_generale, moyenne_session, note_min, note_max, mention, statut, 
+                             date_generation, derniere_modification)
+                            VALUES (?, 'Session 1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                        """, (etudiant_id, nb_ues, nb_ues, ue_validees, ue_echouees,
+                              round(moyenne, 2), round(moyenne, 2), round(note_min, 2), round(note_max, 2), mention, statut))
+                    else:
+                        # Fallback si les colonnes n'existent pas
+                        cursor.execute("""
+                            INSERT OR REPLACE INTO bulletins_consolides
+                            (etudiant_id, session, nombre_ues, total_ue, ue_validees, ue_echouees,
+                             moyenne_generale, moyenne_session, mention, statut, 
+                             date_generation, derniere_modification)
+                            VALUES (?, 'Session 1', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                        """, (etudiant_id, nb_ues, nb_ues, ue_validees, ue_echouees,
+                              round(moyenne, 2), round(moyenne, 2), mention, statut))
+                    
+                    bulletins_generes += 1
+                    
+                    # Log pour les 3 premiers bulletins
+                    if bulletins_generes <= 3:
+                        logger.info(f"   ✓ Bulletin {bulletins_generes}: {nom} → {moyenne:.2f}/20 ({mention})")
+                        
+                except Exception as insert_error:
+                    logger.warning(f"⚠️ Erreur bulletin étudiant {etudiant_id}: {insert_error}")
+                    continue
+            
+            conn.commit()
+            
+            # VÉRIFICATION IMMÉDIATE après commit
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides")
+            total_bulletins = cursor.fetchone()[0]
+            
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides WHERE moyenne_generale IS NOT NULL")
+            bulletins_avec_moyenne = cursor.fetchone()[0]
+            
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides WHERE moyenne_generale IS NOT NULL AND moyenne_generale > 0")
+            bulletins_valides = cursor.fetchone()[0]
+            
+            logger.info(f"✅ {bulletins_generes} bulletins consolidés générés")
+            logger.info(f"📊 Total en base: {total_bulletins}, avec moyenne: {bulletins_avec_moyenne}, valides (>0): {bulletins_valides}")
+            print(f"✅ GENERER_BULLETINS: {bulletins_generes} générés → {bulletins_valides} valides en base")
+            
+            if bulletins_generes > 0 and bulletins_valides == 0:
+                logger.error("❌ PROBLÈME: Les bulletins ont été générés mais les moyennes ne sont pas sauvegardées!")
+                # Afficher des exemples
+                cursor.execute("SELECT etudiant_id, moyenne_generale, mention, statut FROM bulletins_consolides LIMIT 3")
+                exemples = cursor.fetchall()
+                logger.error(f"   Exemples de bulletins: {exemples}")
+            elif bulletins_valides > 0:
+                # Afficher un exemple de succès
+                cursor.execute("SELECT etudiant_id, moyenne_generale, mention FROM bulletins_consolides WHERE moyenne_generale > 0 LIMIT 1")
+                exemple = cursor.fetchone()
+                logger.info(f"   ✅ Exemple de bulletin valide: etudiant_id={exemple[0]}, moyenne={exemple[1]}, mention={exemple[2]}")
+            
+            return {'bulletins_generes': bulletins_generes, 'bulletins_valides': bulletins_valides}
+            
+        except Exception as e:
+            logger.error(f"❌ Erreur génération bulletins: {str(e)}")
+            print(f"❌ GENERER_BULLETINS ERREUR: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return {'bulletins_generes': 0, 'erreur': str(e)}
+        finally:
+            conn.close()
+    
+    def calculer_indicateurs_performance(self, cohorte_id: Optional[int] = None, session: str = None) -> Dict:
+        """
+        Calcule les indicateurs de performance à partir des bulletins consolidés
+        
+        Returns:
+            Dictionnaire des indicateurs
+        """
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        
+        try:
+            # VÉRIFIER D'ABORD si des bulletins existent
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides")
+            nb_bulletins = cursor.fetchone()[0]
+            
+            if nb_bulletins == 0:
+                logger.warning("⚠️ Aucun bulletin consolidé trouvé")
+                logger.info("💡 Génération des bulletins en cours...")
+                
+                # Générer les bulletins automatiquement
+                conn.close()
+                result = self.generer_bulletins_consolides(cohorte_id)
+                
+                if result.get('bulletins_generes', 0) == 0:
+                    logger.error("❌ Impossible de générer les bulletins")
+                    return {}
+                
+                # Reconnecter après génération
+                conn = self.get_connection()
+                cursor = conn.cursor()
+                logger.info(f"✅ {result['bulletins_generes']} bulletins générés")
+            
+            # Vérifier et afficher le contenu de la table
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides")
+            total_bulletins = cursor.fetchone()[0]
+            logger.info(f"📋 Total bulletins en table: {total_bulletins}")
+            
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides WHERE moyenne_generale IS NOT NULL AND moyenne_generale > 0")
+            bulletins_avec_moyennes = cursor.fetchone()[0]
+            logger.info(f"📊 Bulletins avec moyennes: {bulletins_avec_moyennes}")
+            
+            if bulletins_avec_moyennes == 0 and total_bulletins > 0:
+                logger.error("❌ Les bulletins existent mais sans moyennes valides!")
+                logger.info("🔄 Régénération des bulletins en cours...")
+                conn.close()
+                # Forcer la régénération
+                result = self.generer_bulletins_consolides(cohorte_id)
+                logger.info(f"📊 Régénération: {result}")
+                if result.get('bulletins_generes', 0) == 0:
+                    logger.error("❌ Échec de la régénération des bulletins")
+                    return {}
+                # Reconnecter
+                conn = self.get_connection()
+                cursor = conn.cursor()
+            
+            # VÉRIFICATION FINALE du nombre de bulletins
+            cursor.execute("SELECT COUNT(*) FROM bulletins_consolides WHERE moyenne_generale IS NOT NULL AND moyenne_generale > 0")
+            bulletins_avec_moyennes = cursor.fetchone()[0]
+            logger.info(f"📊 Bulletins avec moyennes après vérification: {bulletins_avec_moyennes}")
+            
+            # Récupérer les bulletins avec moyennes valides
+            query = """
+                SELECT 
+                    b.moyenne_generale,
+                    COALESCE(b.statut, CASE WHEN b.moyenne_generale >= 10 THEN 'Admis' ELSE 'Ajourné' END) as statut,
+                    COALESCE(b.mention, 'Non défini') as mention
+                FROM bulletins_consolides b
+                JOIN etudiants e ON b.etudiant_id = e.id
+                WHERE b.moyenne_generale IS NOT NULL 
+                  AND b.moyenne_generale > 0
+            """
+            
+            conditions = []
+            params = []
+            
+            if cohorte_id:
+                conditions.append("e.cohorte_id = ?")
+                params.append(cohorte_id)
+            
+            if conditions:
+                query += " AND " + " AND ".join(conditions)
+            
+            cursor.execute(query, params)
+            resultats = cursor.fetchall()
+            
+            logger.info(f"📊 Résultats récupérés: {len(resultats)} bulletins")
+            
+            if not resultats:
+                logger.error("❌ Aucune moyenne trouvée dans les bulletins consolidés")
+                # Afficher un exemple pour debug
+                cursor.execute("SELECT etudiant_id, moyenne_generale, statut FROM bulletins_consolides LIMIT 5")
+                exemples = cursor.fetchall()
+                logger.error(f"📋 Exemples de bulletins en base: {exemples}")
+                
+                # Afficher aussi les notes_ue
+                cursor.execute("SELECT COUNT(*) FROM notes_ue")
+                nb_notes = cursor.fetchone()[0]
+                logger.error(f"📋 Nombre de notes dans notes_ue: {nb_notes}")
+                
+                if nb_notes > 0 and len(exemples) > 0:
+                    logger.warning("⚠️ Les données existent mais ne sont pas récupérées par la requête")
+                    # Essayer sans filtres
+                    cursor.execute("""
+                        SELECT 
+                            b.moyenne_generale,
+                            b.statut,
+                            b.mention
+                        FROM bulletins_consolides b
+                        WHERE b.moyenne_generale IS NOT NULL
+                    """)
+                    resultats_sans_filtre = cursor.fetchall()
+                    logger.info(f"📊 Sans filtres: {len(resultats_sans_filtre)} résultats")
+                    if resultats_sans_filtre:
+                        resultats = resultats_sans_filtre
+                    else:
+                        return {}
+                else:
+                    return {}
+            
+            moyennes = [r[0] for r in resultats]
+            statuts = [r[1] for r in resultats]
+            
+            # Calculer TOUS les indicateurs de performance
+            nombre_etudiants = len(moyennes)
+            moyenne_classe = sum(moyennes) / nombre_etudiants
+            moyenne_min = min(moyennes)
+            moyenne_max = max(moyennes)
+            
+            # Médiane
+            moyennes_triees = sorted(moyennes)
+            if nombre_etudiants % 2 == 0:
+                mediane = (moyennes_triees[nombre_etudiants//2 - 1] + moyennes_triees[nombre_etudiants//2]) / 2
+            else:
+                mediane = moyennes_triees[nombre_etudiants//2]
+            
+            # Écart type
+            variance = sum((x - moyenne_classe) ** 2 for x in moyennes) / nombre_etudiants
+            ecart_type = variance ** 0.5
+            
+            # Quartiles
+            n = len(moyennes_triees)
+            q1 = moyennes_triees[n // 4] if n >= 4 else moyennes_triees[0]
+            q2 = mediane
+            q3 = moyennes_triees[(3 * n) // 4] if n >= 4 else moyennes_triees[-1]
+            
+            # Taux et comptages
+            admis = sum(1 for s in statuts if s == "Admis")
+            ajournes = nombre_etudiants - admis
+            taux_reussite = (admis / nombre_etudiants) * 100
+            taux_echec = (ajournes / nombre_etudiants) * 100
+            
+            # Distribution des mentions
+            nb_excellent = sum(1 for m in moyennes if m >= 16)
+            nb_tres_bien = sum(1 for m in moyennes if 14 <= m < 16)
+            nb_bien = sum(1 for m in moyennes if 12 <= m < 14)
+            nb_assez_bien = sum(1 for m in moyennes if 10 <= m < 12)
+            nb_passable = sum(1 for m in moyennes if 8 <= m < 10)
+            nb_insuffisant = sum(1 for m in moyennes if m < 8)
+            
+            taux_excellence = (nb_excellent / nombre_etudiants) * 100
+            
+            # Sauvegarder les indicateurs dans la table
+            cursor.execute("""
+                INSERT INTO indicateurs_performance
+                (type_indicateur, reference_id, session, annee_universitaire,
+                 nombre_etudiants, moyenne_generale, moyenne_min, moyenne_max,
+                 ecart_type, mediane, quartile_1, quartile_2, quartile_3,
+                 taux_reussite, taux_echec, nombre_reussites, nombre_echecs,
+                 nb_mentions_excellent, nb_mentions_tres_bien, nb_mentions_bien,
+                 nb_mentions_assez_bien, nb_mentions_passable, nb_mentions_insuffisant,
+                 date_calcul)
+                VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """, ('global', cohorte_id, session,
+                  nombre_etudiants, round(moyenne_classe, 2), round(moyenne_min, 2), round(moyenne_max, 2),
+                  round(ecart_type, 2), round(mediane, 2), round(q1, 2), round(q2, 2), round(q3, 2),
+                  round(taux_reussite, 1), round(taux_echec, 1), admis, ajournes,
+                  nb_excellent, nb_tres_bien, nb_bien, nb_assez_bien, nb_passable, nb_insuffisant))
+            
+            conn.commit()
+            
+            # Retourner TOUS les indicateurs
+            indicateurs = {
+                'nombre_etudiants': nombre_etudiants,
+                'nombre_evaluations': nombre_etudiants,
+                'moyenne_classe': round(moyenne_classe, 2),
+                'moyenne_generale': round(moyenne_classe, 2),
+                'moyenne_min': round(moyenne_min, 2),
+                'moyenne_max': round(moyenne_max, 2),
+                'mediane': round(mediane, 2),
+                'mediane_classe': round(mediane, 2),
+                'ecart_type': round(ecart_type, 2),
+                'note_min': round(moyenne_min, 2),
+                'note_max': round(moyenne_max, 2),
+                'quartile_1': round(q1, 2),
+                'quartile_2': round(q2, 2),
+                'quartile_3': round(q3, 2),
+                'taux_reussite': round(taux_reussite, 1),
+                'taux_echec': round(taux_echec, 1),
+                'nombre_reussites': admis,
+                'nombre_echecs': ajournes,
+                'nb_admis': admis,
+                'nb_ajournes': ajournes,
+                'taux_excellence': round(taux_excellence, 1),
+                'nb_mentions_excellent': nb_excellent,
+                'nb_mentions_tres_bien': nb_tres_bien,
+                'nb_mentions_bien': nb_bien,
+                'nb_mentions_assez_bien': nb_assez_bien,
+                'nb_mentions_passable': nb_passable,
+                'nb_mentions_insuffisant': nb_insuffisant,
+            }
+            
+            logger.info(f"✅ Indicateurs calculés: {len(indicateurs)} indicateurs")
+            logger.info(f"   📊 Étudiants: {nombre_etudiants} | Moyenne: {moyenne_classe:.2f}/20")
+            logger.info(f"   ✅ Taux réussite: {taux_reussite:.1f}% | Excellence: {taux_excellence:.1f}%")
+            logger.info(f"   📈 Quartiles: Q1={q1:.2f} Q2={q2:.2f} Q3={q3:.2f}")
+            return indicateurs
+            
+        except Exception as e:
+            logger.error(f"❌ Erreur calcul indicateurs: {str(e)}")
+            return {}
+        finally:
+            conn.close()
+    
+    def get_all_bulletins(self) -> pd.DataFrame:
+        """Récupère tous les bulletins consolidés"""
+        conn = self.get_connection()
+        try:
+            query = """
+                SELECT 
+                    e.nom || ' ' || COALESCE(e.prenom, '') as etudiant,
+                    COALESCE(b.nombre_ues, b.total_ue, 0) as nombre_ues,
+                    b.moyenne_generale,
+                    b.mention,
+                    COALESCE(b.statut, CASE WHEN b.moyenne_generale >= 10 THEN 'Admis' ELSE 'Ajourné' END) as statut,
+                    COALESCE(b.rang, 0) as rang
+                FROM bulletins_consolides b
+                JOIN etudiants e ON b.etudiant_id = e.id
+                WHERE b.moyenne_generale IS NOT NULL
+                ORDER BY b.moyenne_generale DESC
+            """
+            df = pd.read_sql_query(query, conn)
+            # Ajouter le rang si non présent
+            if 'rang' not in df.columns or df['rang'].sum() == 0:
+                df['rang'] = range(1, len(df) + 1)
+            return df
+        finally:
+            conn.close()
+    
+    def get_stats_dashboard(self, role: str, user_id: int) -> Dict:
+        """Récupère les statistiques pour le tableau de bord selon le rôle"""
+        stats = {}
+        cursor = self.conn.cursor()
+        
+        if role == 'admin':
+            # Stats globales
+            cursor.execute('SELECT COUNT(*) FROM etudiants')
+            stats['total_etudiants'] = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM matieres')
+            stats['total_matieres'] = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM utilisateurs WHERE role = "enseignant"')
+            stats['total_enseignants'] = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM imports')
+            stats['total_imports'] = cursor.fetchone()[0]
+            
+        elif role == 'enseignant':
+            # Stats pour l'enseignant
+            cursor.execute('''
+                SELECT COUNT(DISTINCT m.id)
+                FROM matieres m
+                WHERE m.enseignant_id = ?
+            ''', (user_id,))
+            stats['mes_matieres'] = cursor.fetchone()[0]
+            
+            cursor.execute('''
+                SELECT COUNT(DISTINCT e.id)
+                FROM etudiants e
+                JOIN notes n ON n.etudiant_id = e.id
+                JOIN matieres m ON n.matiere_id = m.id
+                WHERE m.enseignant_id = ?
+            ''', (user_id,))
+            stats['mes_etudiants'] = cursor.fetchone()[0]
+            
+        elif role == 'etudiant':
+            # Stats pour l'étudiant
+            etudiant_nom = self.get_student_by_user(user_id)
+            if etudiant_nom:
+                cursor.execute('''
+                    SELECT COUNT(*)
+                    FROM notes n
+                    JOIN etudiants e ON n.etudiant_id = e.id
+                    WHERE e.nom = ?
+                ''', (etudiant_nom,))
+                stats['mes_notes'] = cursor.fetchone()[0]
+                
+                cursor.execute('''
+                    SELECT moyenne_generale, rang
+                    FROM resultats r
+                    JOIN etudiants e ON r.etudiant_id = e.id
+                    WHERE e.nom = ?
+                ''', (etudiant_nom,))
+                result = cursor.fetchone()
+                if result:
+                    stats['ma_moyenne'] = result[0]
+                    stats['mon_rang'] = result[1]
+        
+        return stats
+    
+    def close(self):
+        """Ferme la connexion à la base de données"""
+        if self.conn:
+            self.conn.close()
+            logger.info("✓ Connexion DB fermée")
+
+
+def main():
+    """Test de la base de données"""
+    db = ResultsDatabase("data/test_resultats.db")
+    
+    print("\n=== Test Base de Données ===")
+    
+    # Test d'insertion
+    print("\nTest d'insertion...")
+    etud_id = db.insert_student("Alice Dupont")
+    mat_id = db.insert_subject("Mathématiques", 3.0)
+    print(f"✓ Étudiant ID: {etud_id}, Matière ID: {mat_id}")
+    
+    # Test de récupération
+    print("\nRésultats:")
+    df = db.get_all_results()
+    print(df)
+    
+    # Test statistiques
+    print("\nStatistiques matières:")
+    stats = db.get_subject_statistics()
+    print(stats)
+    
+    db.close()
+
+
+if __name__ == "__main__":
+    main()
+
+
+    def remove_duplicates(self) -> bool:
+        """Supprime les doublons dans les tables"""
+        try:
+            cursor = self.conn.cursor()
+            
+            # Supprimer les doublons dans les notes (garder la plus récente)
+            cursor.execute("""
+                DELETE FROM notes
+                WHERE id NOT IN (
+                    SELECT MAX(id)
+                    FROM notes
+                    GROUP BY etudiant_id, matiere_id
+                )
+            """)
+            
+            # Supprimer les doublons dans les résultats
+            cursor.execute("""
+                DELETE FROM resultats
+                WHERE id NOT IN (
+                    SELECT MAX(id)
+                    FROM resultats
+                    GROUP BY etudiant_id
+                )
+            """)
+            
+            self.conn.commit()
+            return True
+            
+        except Exception as e:
+            logger.error(f"Erreur suppression doublons: {e}")
+            self.conn.rollback()
+            return False
+    
+    def get_unique_results(self) -> List[Dict]:
+        """Récupère les résultats uniques sans doublons"""
+        try:
+            cursor = self.conn.cursor()
+            
+            # Requête avec DISTINCT pour éviter les doublons
+            cursor.execute("""
+                SELECT DISTINCT
+                    e.nom || ' ' || COALESCE(e.prenom, '') as etudiant,
+                    r.moyenne_generale,
+                    r.statut,
+                    r.mention,
+                    r.rang
+                FROM resultats r
+                JOIN etudiants e ON r.etudiant_id = e.id
+                ORDER BY r.moyenne_generale DESC
+            """)
+            
+            results = []
+            seen = set()
+            for row in cursor.fetchall():
+                etudiant_key = row[0].strip().lower()
+                if etudiant_key not in seen:
+                    results.append({
+                        'etudiant': row[0].strip(),
+                        'moyenne_generale': row[1],
+                        'statut': row[2],
+                        'mention': row[3],
+                        'rang': row[4]
+                    })
+                    seen.add(etudiant_key)
+            
+            return results
+            
+        except Exception as e:
+            logger.error(f"Erreur récupération résultats: {e}")
+            return []

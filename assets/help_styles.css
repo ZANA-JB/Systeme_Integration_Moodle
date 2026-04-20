@@ -1,0 +1,549 @@
+/**
+ * Styles Réutilisables - Widget "Besoin d'aide ?"
+ * 
+ * Usage dans HTML:
+ * <link rel="stylesheet" href="help_styles.css">
+ * <div class="help-widget">...</div>
+ */
+
+/* ============================================
+   VARIABLES ET COULEURS
+   ============================================ */
+
+:root {
+    /* Couleurs principales */
+    --primary-blue: #667eea;
+    --primary-purple: #764ba2;
+    --primary-pink: #f093fb;
+    --primary-red: #f5576c;
+    --primary-green: #4caf50;
+    --primary-orange: #ff9800;
+    
+    /* Niveaux de gris */
+    --text-dark: #333333;
+    --text-medium: #666666;
+    --text-light: #999999;
+    --bg-dark: #f5f7fa;
+    --bg-light: #ffffff;
+    --border-color: #e0e0e0;
+    
+    /* Espacements */
+    --spacing-xs: 5px;
+    --spacing-sm: 10px;
+    --spacing-md: 15px;
+    --spacing-lg: 20px;
+    --spacing-xl: 30px;
+    --spacing-2xl: 40px;
+    
+    /* Shadows */
+    --shadow-sm: 0 2px 5px rgba(0,0,0,0.1);
+    --shadow-md: 0 5px 15px rgba(0,0,0,0.15);
+    --shadow-lg: 0 10px 25px rgba(0,0,0,0.2);
+    --shadow-xl: 0 20px 60px rgba(0,0,0,0.3);
+    
+    /* Border Radius */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 15px;
+    
+    /* Transitions */
+    --transition: all 0.3s ease;
+    --transition-fast: all 0.2s ease;
+}
+
+/* ============================================
+   COMPOSANTS GÉNÉRAUX
+   ============================================ */
+
+.help-widget {
+    margin: var(--spacing-xl) 0;
+    padding: var(--spacing-lg);
+    background: var(--bg-dark);
+    border-radius: var(--radius-md);
+    border-left: 4px solid var(--primary-blue);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.help-widget.compact {
+    padding: var(--spacing-md);
+    margin: var(--spacing-lg) 0;
+}
+
+.help-widget.full-width {
+    max-width: none;
+    width: 100%;
+}
+
+/* ============================================
+   TEXTE ET TYPOGRAPHIE
+   ============================================ */
+
+.help-widget h1,
+.help-widget h2,
+.help-widget h3 {
+    color: var(--text-dark);
+    margin-bottom: var(--spacing-md);
+    font-weight: 600;
+}
+
+.help-widget h1 {
+    font-size: 2.5em;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-md);
+}
+
+.help-widget h2 {
+    font-size: 1.4em;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    color: var(--primary-blue);
+}
+
+.help-widget h3 {
+    font-size: 1.1em;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.help-widget p {
+    color: var(--text-medium);
+    margin-bottom: var(--spacing-md);
+    line-height: 1.6;
+}
+
+.help-widget strong {
+    color: var(--text-dark);
+    font-weight: 600;
+}
+
+.help-widget em {
+    color: var(--primary-blue);
+}
+
+/* ============================================
+   CARTES ET CONTAINERS
+   ============================================ */
+
+.help-card {
+    background: linear-gradient(135deg, var(--bg-dark) 0%, #c3cfe2 100%);
+    border: 2px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: var(--spacing-lg);
+    text-align: center;
+    transition: var(--transition);
+    text-decoration: none;
+    color: var(--text-dark);
+    display: block;
+}
+
+.help-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--shadow-lg);
+    border-color: var(--primary-blue);
+}
+
+.help-card.documentation {
+    background: linear-gradient(135deg, var(--primary-blue) 0%, var(--primary-purple) 100%);
+    color: white;
+    border-color: var(--primary-blue);
+}
+
+.help-card.documentation:hover {
+    box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+}
+
+.help-card.support {
+    background: linear-gradient(135deg, var(--primary-pink) 0%, var(--primary-red) 100%);
+    color: white;
+    border-color: var(--primary-red);
+}
+
+.help-card.support:hover {
+    box-shadow: 0 10px 25px rgba(245, 87, 108, 0.4);
+}
+
+.help-card.success {
+    background: linear-gradient(135deg, var(--primary-green) 0%, #45a049 100%);
+    color: white;
+    border-color: var(--primary-green);
+}
+
+.help-card.warning {
+    background: linear-gradient(135deg, var(--primary-orange) 0%, #f39c12 100%);
+    color: white;
+    border-color: var(--primary-orange);
+}
+
+/* ============================================
+   SECTIONS
+   ============================================ */
+
+.help-section {
+    margin-bottom: var(--spacing-xl);
+}
+
+.help-section:last-child {
+    margin-bottom: 0;
+}
+
+.security-info {
+    background: #f3e5f5;
+    border-left: 4px solid #9c27b0;
+    padding: var(--spacing-md);
+    border-radius: var(--radius-sm);
+    margin-bottom: var(--spacing-xl);
+    font-size: 0.95em;
+}
+
+.security-info strong {
+    color: #9c27b0;
+}
+
+.video-section {
+    background: #fff9e6;
+    border: 2px solid #ffd700;
+    border-radius: var(--radius-md);
+    padding: var(--spacing-lg);
+    text-align: center;
+    margin-bottom: var(--spacing-xl);
+}
+
+.video-section h3 {
+    color: var(--primary-orange);
+    margin-bottom: var(--spacing-md);
+}
+
+.faq-section {
+    background: #e8f5e9;
+    border-left: 4px solid var(--primary-green);
+    padding: var(--spacing-lg);
+    border-radius: var(--radius-sm);
+}
+
+.faq-section h3 {
+    color: var(--primary-green);
+}
+
+.contact-section {
+    background: var(--bg-dark);
+    border-left: 4px solid var(--primary-blue);
+    padding: var(--spacing-lg);
+    border-radius: var(--radius-sm);
+    margin-top: var(--spacing-lg);
+}
+
+/* ============================================
+   LISTES
+   ============================================ */
+
+.faq-list {
+    list-style: none;
+    padding-left: 0;
+}
+
+.faq-list li {
+    padding: var(--spacing-sm) 0;
+    border-bottom: 1px solid rgba(0,0,0,0.1);
+}
+
+.faq-list li:last-child {
+    border-bottom: none;
+}
+
+.faq-list a {
+    color: var(--primary-green);
+    text-decoration: none;
+    font-weight: 500;
+    transition: var(--transition-fast);
+}
+
+.faq-list a:hover {
+    text-decoration: underline;
+    color: #45a049;
+}
+
+.contact-info {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spacing-md);
+    margin-top: var(--spacing-md);
+}
+
+.contact-item {
+    display: flex;
+    flex-direction: column;
+}
+
+.contact-label {
+    font-weight: 600;
+    color: var(--primary-blue);
+    margin-bottom: var(--spacing-xs);
+    font-size: 0.9em;
+}
+
+.contact-value {
+    color: var(--text-dark);
+    text-decoration: none;
+    word-break: break-word;
+}
+
+.contact-value a {
+    color: var(--primary-blue);
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.contact-value a:hover {
+    text-decoration: underline;
+}
+
+/* ============================================
+   GRILLES
+   ============================================ */
+
+.help-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spacing-md);
+    margin-top: var(--spacing-lg);
+}
+
+.help-links.full {
+    grid-template-columns: 1fr;
+}
+
+.help-links.three {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+/* ============================================
+   BOUTONS
+   ============================================ */
+
+.help-button,
+.help-button-primary,
+.help-button-secondary {
+    padding: var(--spacing-sm) var(--spacing-lg);
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: 0.95em;
+    font-weight: 500;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    text-decoration: none;
+}
+
+.help-button-primary {
+    background: linear-gradient(135deg, var(--primary-blue) 0%, var(--primary-purple) 100%);
+    color: white;
+}
+
+.help-button-primary:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.help-button-secondary {
+    background: var(--bg-dark);
+    color: var(--primary-blue);
+    border: 2px solid var(--primary-blue);
+}
+
+.help-button-secondary:hover {
+    background: var(--primary-blue);
+    color: white;
+}
+
+/* ============================================
+   FOOTER
+   ============================================ */
+
+.help-footer {
+    background: var(--bg-dark);
+    padding: var(--spacing-lg);
+    text-align: center;
+    border-top: 1px solid var(--border-color);
+    color: var(--text-light);
+    font-size: 0.9em;
+}
+
+.help-footer p {
+    margin: var(--spacing-xs) 0;
+}
+
+.help-footer a {
+    color: var(--primary-blue);
+    text-decoration: none;
+}
+
+.help-footer a:hover {
+    text-decoration: underline;
+}
+
+/* ============================================
+   ANIMATIONS
+   ============================================ */
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes slideIn {
+    from {
+        opacity: 0;
+        transform: translateX(-20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.7;
+    }
+}
+
+.help-widget {
+    animation: fadeIn 0.5s ease forwards;
+}
+
+.help-card {
+    animation: fadeIn 0.5s ease forwards;
+}
+
+.animate-fade-in {
+    animation: fadeIn 0.5s ease forwards;
+}
+
+.animate-slide-in {
+    animation: slideIn 0.5s ease forwards;
+}
+
+.animate-pulse {
+    animation: pulse 2s infinite;
+}
+
+/* ============================================
+   RESPONSIVE DESIGN
+   ============================================ */
+
+@media (max-width: 768px) {
+    .help-widget h1 {
+        font-size: 1.8em;
+    }
+    
+    .help-widget h2 {
+        font-size: 1.2em;
+    }
+    
+    .help-links,
+    .contact-info {
+        grid-template-columns: 1fr;
+    }
+    
+    .help-links.three {
+        grid-template-columns: 1fr;
+    }
+    
+    .help-widget {
+        padding: var(--spacing-md);
+        margin: var(--spacing-md) 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .help-widget h1 {
+        font-size: 1.5em;
+        gap: var(--spacing-xs);
+    }
+    
+    .help-widget h2 {
+        font-size: 1.1em;
+    }
+    
+    .help-widget {
+        padding: var(--spacing-md);
+    }
+    
+    .help-card {
+        padding: var(--spacing-md);
+    }
+}
+
+/* ============================================
+   UTILITAIRES
+   ============================================ */
+
+.text-center {
+    text-align: center;
+}
+
+.text-right {
+    text-align: right;
+}
+
+.text-muted {
+    color: var(--text-light);
+}
+
+.text-primary {
+    color: var(--primary-blue);
+}
+
+.text-success {
+    color: var(--primary-green);
+}
+
+.text-warning {
+    color: var(--primary-orange);
+}
+
+.text-danger {
+    color: var(--primary-red);
+}
+
+.mt-small { margin-top: var(--spacing-sm); }
+.mt-md { margin-top: var(--spacing-md); }
+.mt-lg { margin-top: var(--spacing-lg); }
+
+.mb-small { margin-bottom: var(--spacing-sm); }
+.mb-md { margin-bottom: var(--spacing-md); }
+.mb-lg { margin-bottom: var(--spacing-lg); }
+
+.no-margin {
+    margin: 0 !important;
+}
+
+.no-padding {
+    padding: 0 !important;
+}
+
+/* ============================================
+   IMPRESSION
+   ============================================ */
+
+@media print {
+    .help-widget {
+        box-shadow: none;
+        border: 1px solid var(--border-color);
+    }
+}

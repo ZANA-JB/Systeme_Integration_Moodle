@@ -1,0 +1,25 @@
+# Dépendances du projet - Gestion des Notes Moodle
+
+# Interface utilisateur
+streamlit
+
+# Traitement de données
+pandas
+numpy
+openpyxl
+
+# Visualisation
+plotly
+matplotlib
+
+# Génération de PDF
+reportlab
+PyPDF2
+
+# API et Web Services
+requests
+schedule
+
+# Utilitaires
+python-dateutil
+pytz
